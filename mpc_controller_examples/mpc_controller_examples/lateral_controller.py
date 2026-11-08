@@ -44,24 +44,30 @@ def closest_point_on_segment(position: list, A: list, B: list):
 
     return x_ref, y_ref, psi_ref
     
-def find_reference(position: list, path: list):
+def find_reference(position: list, path: list, start_index: int = 0, end_index = None):
     """
     @brief Find reference with the path.
     @param position: [x, y]
     @param path: At least two point like [x, y]
-    return [x_ref, y_ref, psi_ref]
+    @param start_index: Start index of the path.
+    @param end_index: End index of the path.
+    return [x_ref, y_ref, psi_ref], best_index
     """
+    if end_index is None:
+        end_index = len(path) - 1
     min_distance_square = float(math.inf)
     x_ref, y_ref, psi_ref = [math.inf, math.inf, math.inf]
     x, y = position
-    for i in range(0, len(path) - 1):
+    best_index = -1
+    for i in range(start_index, end_index):
         x_ref_i, y_ref_i, psi_ref_i = closest_point_on_segment(position, path[i], path[i + 1])
         distance_square = (x - x_ref_i)**2 + (y - y_ref_i)**2
         if distance_square < min_distance_square:
             min_distance_square = distance_square
             x_ref, y_ref, psi_ref = x_ref_i, y_ref_i, psi_ref_i
+            best_index = i
     
-    return x_ref, y_ref, psi_ref
+    return (x_ref, y_ref, psi_ref), best_index
 
 def tracking_errors(state: list, reference: list):
     """
@@ -108,6 +114,9 @@ def solve_mpc(state_init: list, delta_prev: float, path: list[list], U_guess: li
     @param delta_prev: Applied the previous delta command. (rad/s)
     @return: Optimal delta command.
     """
+    _, current_index = find_reference(state_init[:2], path)
+    start_index = max(0, current_index - 5)
+    end_index = min(len(path) - 1, current_index + 21)
 
     def cost(U: list):
         """
@@ -122,7 +131,7 @@ def solve_mpc(state_init: list, delta_prev: float, path: list[list], U_guess: li
         input_cost = 0.0
 
         for i in range(0, len(U)):
-            reference = find_reference(X[i][:2], path)
+            reference, _ = find_reference(X[i][:2], path, start_index, end_index)
             e_y, e_psi = tracking_errors(X[i], reference)
             tracking_cost += Qy * e_y**2 + Qpsi * e_psi**2
             input_cost += (Rdelta * U_total[i + 1]**2) + (Sdelta * (U_total[i + 1] - U_total[i])**2)
@@ -165,17 +174,18 @@ if __name__ == '__main__':
     # y_ref = sin(0.2 * x), x: 0-100 m, sample of example: 0.5 m
     x_samples = [0.5 * i for i in range(0, 201)]
     path = [[x, math.sin(0.2 * x)] for x in x_samples]
-
     position = [4.0, 1.5]
+
     psi_init = math.atan2(0.2 * math.cos(0.2 * position[0]), 1.0)
     state = [*position, psi_init]
     state_history = [state.copy()]
     U_guess = [0.0] * N 
     
-    reference = find_reference(position, path)
+    reference, best_index = find_reference(position, path)
     tracking_error = tracking_errors(state, reference)
 
     solve_time_history = []
+    solve_time_error_threshold = []
     e_y_history = []
     e_psi_history = []
     iteration_history = []
@@ -184,6 +194,9 @@ if __name__ == '__main__':
         start = perf_counter()
         result = solve_mpc(state, delta_prev, path, U_guess)
         solve_time = perf_counter() - start
+
+        if solve_time >= Ts:
+            solve_time_error_threshold.append(solve_time)
         print(f"Solve time: {solve_time * 1000:.4f} ms")
         if result.success:
             x_next = state[0] + Ts * v * math.cos(state[2])
@@ -194,7 +207,7 @@ if __name__ == '__main__':
             delta_prev = result.x[0]
             U_guess = [*result.x[1:], float(result.x[-1])]
 
-            reference = find_reference(state[:2], path)
+            reference, best_index = find_reference(state[:2], path)
             e_y, e_psi = tracking_errors(state, reference)
             iteration = result.nit
 
@@ -208,6 +221,7 @@ if __name__ == '__main__':
             print("Next state: ", state)
             print("Lateral Error: ", e_y)
             print("Heading Error: ", e_psi)
+            print("Best index: ", best_index)
             print("Applied steering command [deg]: ", math.degrees(delta_prev))
             print("\n--------------------------------\n")
         else:
@@ -216,13 +230,14 @@ if __name__ == '__main__':
 
     mean_iteration = sum(iteration_history) / len(iteration_history)
     mean_solve_time = sum(solve_time_history * 1000) / len(solve_time_history)
+    count_solve_time_error = len(solve_time_error_threshold)
     rms_y = math.sqrt(sum(e_y_sample**2 for e_y_sample in e_y_history) / len(e_y_history))
 
     print("Mean Iteration: ", mean_iteration)
     print("Mean Solve Time: ", mean_solve_time)
     print("RMS Lateral Error. ", rms_y)
+    print("Solve Time Error Threshold Count: ", count_solve_time_error)
     
-
     plt.figure(figsize=(12, 4))
 
     plt.plot(
