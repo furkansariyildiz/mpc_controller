@@ -10,9 +10,14 @@ import matplotlib.pyplot as plt
 delta_prev = math.radians(0)
 v = 4.0 # m/s
 L = 2.0 # m
+L_model = L # m No model mismatch
+L_plant = L # m No model mismatch
 Ts = 0.1 # s
 simulation_step = 200
 N = 10 # Horizon
+disturbance_gain_x = 0.0 # m 
+disturbance_gain_y = 0.0 # m
+disturbance_gain_psi = 0.0 # rad
 
 # Weights
 Qy = 10
@@ -124,7 +129,7 @@ def solve_mpc(state_init: list, delta_prev: float, path: list[list], U_guess: li
         @param U: Road wheel angle command list.
         @return Cost function -> J
         """
-        X = predict(state_init, U, v, L, Ts)
+        X = predict(state_init, U, v, L_model, Ts)
         U_total = [delta_prev, *U]
 
         tracking_cost = 0.0
@@ -170,6 +175,68 @@ def solve_mpc(state_init: list, delta_prev: float, path: list[list], U_guess: li
 
     return result
 
+def plot_tracking(path, state_history, Ts):
+    """
+    @brief Plots the reference path and the vehicle path.
+    @param path: List of reference points [[x, y], ...].
+    @param state_history: List of vehicle states [[x, y, psi], ...].
+    @param Ts: Sampling time (s).
+    """
+    path_x, path_y = zip(*path)
+    vehicle_x, vehicle_y, _ = zip(*state_history)
+
+    fig, ax = plt.subplots(figsize=(12, 4))
+    ax.plot(path_x, path_y, "k--", label="Reference path")
+    ax.plot(vehicle_x, vehicle_y, "b-", label="Vehicle path")
+    ax.scatter(vehicle_x[0], vehicle_y[0], color="green",
+               label="Start", zorder=3)
+
+    ax.set(
+        xlabel="x [m]",
+        ylabel="y [m]",
+        title="MPC — Sinusoidal Path Tracking",
+    )
+    ax.grid(True)
+    ax.legend()
+
+    annotation = ax.annotate(
+        "",
+        xy=(0, 0),
+        xytext=(15, 15),
+        textcoords="offset points",
+        bbox=dict(boxstyle="round", fc="white", alpha=0.9),
+        arrowprops=dict(arrowstyle="->"),
+    )
+    annotation.set_visible(False)
+
+    def on_hover(event):
+        annotation.set_visible(False)
+
+        if event.inaxes == ax:
+            points = ax.transData.transform(
+                list(zip(vehicle_x, vehicle_y))
+            )
+            distances = (
+                (points[:, 0] - event.x)**2
+                + (points[:, 1] - event.y)**2
+            )
+            index = int(distances.argmin())
+
+            if distances[index] <= 12**2:
+                annotation.xy = (vehicle_x[index], vehicle_y[index])
+                annotation.set_text(
+                    f"t = {index * Ts:.1f} s\n"
+                    f"x = {vehicle_x[index]:.3f} m\n"
+                    f"y = {vehicle_y[index]:.3f} m"
+                )
+                annotation.set_visible(True)
+
+        fig.canvas.draw_idle()
+
+    fig.canvas.mpl_connect("motion_notify_event", on_hover)
+    fig.tight_layout()
+    plt.show()
+
 if __name__ == '__main__':
     # y_ref = sin(0.2 * x), x: 0-100 m, sample of example: 0.5 m
     x_samples = [0.5 * i for i in range(0, 201)]
@@ -194,14 +261,20 @@ if __name__ == '__main__':
         start = perf_counter()
         result = solve_mpc(state, delta_prev, path, U_guess)
         solve_time = perf_counter() - start
+        t = i * Ts
+
+        # Disturbances
+        disturbance_x = disturbance_gain_x if 8.0 <= t < 10.0 else 0.0
+        disturbance_y = disturbance_gain_y if 8.0 <= t < 10.0 else 0.0
+        disturbance_psi = disturbance_gain_psi if 8.0 <= t < 10.0 else 0.0
 
         if solve_time >= Ts:
             solve_time_error_threshold.append(solve_time)
         print(f"Solve time: {solve_time * 1000:.4f} ms")
         if result.success:
-            x_next = state[0] + Ts * v * math.cos(state[2])
-            y_next = state[1] + Ts * v * math.sin(state[2])
-            psi_next = state[2] + Ts * v / L * math.tan(result.x[0])
+            x_next = state[0] + Ts * (v * math.cos(state[2]) + disturbance_x)
+            y_next = state[1] + Ts * (v * math.sin(state[2]) + disturbance_y)
+            psi_next = state[2] + Ts * (v / L_plant * math.tan(result.x[0]) + disturbance_psi)
             state = [x_next, y_next, psi_next]
             state_history.append(state.copy())
             delta_prev = result.x[0]
@@ -229,44 +302,26 @@ if __name__ == '__main__':
             break
 
     mean_iteration = sum(iteration_history) / len(iteration_history)
-    mean_solve_time = sum(solve_time_history * 1000) / len(solve_time_history)
+    mean_solve_time = 1000 * sum(solve_time_history) / len(solve_time_history)
     count_solve_time_error = len(solve_time_error_threshold)
     rms_y = math.sqrt(sum(e_y_sample**2 for e_y_sample in e_y_history) / len(e_y_history))
+    rms_y_first_5_seconds = math.sqrt(sum(e_y_history[i]**2 for i in range(min(len(e_y_history), int(5 / Ts)))) / min(len(e_y_history), int(5 / Ts)))
+    rms_y_between_first_5_and_8_seconds = math.sqrt(sum(e_y_history[i]**2 for i in range(min(len(e_y_history), int(5 / Ts)), min(len(e_y_history), int(8 / Ts)))) / max(1, min(len(e_y_history), int(8 / Ts)) - min(len(e_y_history), int(5 / Ts))))
+    rms_y_between_first_8_and_10_seconds = math.sqrt(sum(e_y_history[i]**2 for i in range(min(len(e_y_history), int(8 / Ts)), min(len(e_y_history), int(10 / Ts)))) / max(1, min(len(e_y_history), int(10 / Ts)) - min(len(e_y_history), int(8 / Ts))))
+    rms_y_between_first_10_and_13_seconds = math.sqrt(sum(e_y_history[i]**2 for i in range(min(len(e_y_history), int(10 / Ts)), min(len(e_y_history), int(13 / Ts)))) / max(1, min(len(e_y_history), int(13 / Ts)) - min(len(e_y_history), int(10 / Ts))))
+    rms_y_between_first_13_and_20_seconds = math.sqrt(sum(e_y_history[i]**2 for i in range(min(len(e_y_history), int(13 / Ts)), min(len(e_y_history), int(20 / Ts)))) / max(1, min(len(e_y_history), int(20 / Ts)) - min(len(e_y_history), int(13 / Ts))))
+    rms_y_last_15_seconds = math.sqrt(sum(e_y_history[i]**2 for i in range(max(0, len(e_y_history) - int(15 / Ts)), len(e_y_history))) / min(len(e_y_history), int(15 / Ts)))
 
     print("Mean Iteration: ", mean_iteration)
     print("Mean Solve Time: ", mean_solve_time)
     print("RMS Lateral Error. ", rms_y)
+    print("RMS Lateral Error (First 5 seconds): ", rms_y_first_5_seconds)
+    print("RMS Lateral Error (Between 5 and 8 seconds): ", rms_y_between_first_5_and_8_seconds)
+    print("RMS Lateral Error (Between 8 and 10 seconds): ", rms_y_between_first_8_and_10_seconds)
+    print("RMS Lateral Error (Between 10 and 13 seconds): ", rms_y_between_first_10_and_13_seconds)
+    print("RMS Lateral Error (Between 13 and 20 seconds): ", rms_y_between_first_13_and_20_seconds)
+    print("RMS Lateral Error (Last 15 seconds): ", rms_y_last_15_seconds)
     print("Solve Time Error Threshold Count: ", count_solve_time_error)
     
-    plt.figure(figsize=(12, 4))
-
-    plt.plot(
-        [point[0] for point in path],
-        [point[1] for point in path],
-        "k--",
-        label="Reference path",
-    )
-
-    plt.plot(
-        [s[0] for s in state_history],
-        [s[1] for s in state_history],
-        "b-",
-        label="Vehicle path",
-    )
-
-    plt.scatter(
-        state_history[0][0],
-        state_history[0][1],
-        color="green",
-        label="Start",
-        zorder=3,
-    )
-
-    plt.xlabel("x [m]")
-    plt.ylabel("y [m]")
-    plt.title("MPC — Sinusoidal Path Tracking")
-    plt.grid(True)
-    plt.legend()
-    plt.tight_layout()
-    plt.show()
+    plot_tracking(path, state_history, Ts)
     
