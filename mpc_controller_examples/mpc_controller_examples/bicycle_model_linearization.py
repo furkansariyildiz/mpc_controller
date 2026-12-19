@@ -2,7 +2,7 @@ import numpy as np
 import math
 
 
-def nonlinear_step(state: list, u: list, v: float, L: float, Ts: float):
+def nonlinear_step(state: np.ndarray, u: np.ndarray, v: float, L: float, Ts: float):
     """
     @brief Calculate the next state of the bicycle model.
     @param state: Current state of the bicycle model [x, y, psi].
@@ -21,7 +21,7 @@ def nonlinear_step(state: list, u: list, v: float, L: float, Ts: float):
 
     return np.array([x_next, y_next, psi_next])
 
-def linearize(state_bar: list, u_bar: list, v: float, L: float, Ts: float):
+def linearize(state_bar: np.ndarray, u_bar: np.ndarray, v: float, L: float, Ts: float):
     """
     @brief Calculate the linearize model around the operating point (x_bar, u_bar).
     @param state_bar: Operating point of system.
@@ -48,5 +48,8 @@ def linearize(state_bar: list, u_bar: list, v: float, L: float, Ts: float):
 
     return A, B
 
-def predict_linear_step(state: list, u: list, state_bar: list, u_bar: list, v: float, L: float, Ts: float):
-    pass
+def predict_linear_step(state: np.ndarray, u: np.ndarray, state_bar: np.ndarray, u_bar: np.ndarray, v: float, L: float, Ts: float):
+    A, B = linearize(state_bar, u_bar, v, L, Ts)
+    f_bar = nonlinear_step(state_bar, u_bar, v, L, Ts)
+
+    return A @ (state - state_bar) + B @ (u - u_bar) + f_bar

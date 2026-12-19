@@ -1,0 +1,28 @@
+{
+  "configurations": [
+    {
+      "browse": {
+        "databaseFilename": "${default}",
+        "limitSymbolsToIncludedHeaders": false
+      },
+      "includePath": [
+        "/home/furkan/controller_ws/install/ros_controllers/include/**",
+        "/home/furkan/controller_ws/install/runge_kutta/include/**",
+        "/home/furkan/controller_ws/install/path_curvature_supervisor/include/**",
+        "/home/furkan/controller_ws/install/mpc_controller/include/**",
+        "/opt/ros/humble/include/**",
+        "/home/furkan/controller_ws/src/mpc_controller/mpc_controller/include/**",
+        "/home/furkan/controller_ws/src/path_curvature_supervisor/include/**",
+        "/home/furkan/controller_ws/src/ros_controllers/include/**",
+        "/home/furkan/controller_ws/src/runge_kutta/include/**",
+        "/usr/include/**"
+      ],
+      "name": "ROS",
+      "intelliSenseMode": "gcc-x64",
+      "compilerPath": "/usr/bin/gcc",
+      "cStandard": "gnu11",
+      "cppStandard": "c++14"
+    }
+  ],
+  "version": 4
+}
