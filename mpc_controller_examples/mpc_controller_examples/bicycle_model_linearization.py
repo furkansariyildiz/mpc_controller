@@ -56,8 +56,8 @@ def predict_linear_step(state: np.ndarray, u: np.ndarray, state_bar: np.ndarray,
 
 def rollout_nonlinear(state_init: np.ndarray, U: np.ndarray, v: float, L: float, Ts: float):
     """
-    @brief 
-    @param state_init: Initial state, Xbar0
+    @brief Rollout nonlinear function.
+    @param state_init: Initial state, like Xbar0.
     @param U: Input vector.
     @param v: Velocity of bicycle.
     @param L: Wheelbase of the bicycle.
@@ -73,27 +73,42 @@ def rollout_nonlinear(state_init: np.ndarray, U: np.ndarray, v: float, L: float,
 
     return np.array(X_list)
 
+def rollout_linear(state_init: np.ndarray, U: np.ndarray, X_bar: np.ndarray, U_bar: np.ndarray, v: float, L: float, Ts: float):
+    """
+    @brief Rollout linear function.
+    @param state_init: Initial state, like Xhead0.
+    @param U: Input vector like [U0, U1, ..., UN-1]
+    @param X_bar: Nominal states [Xbar0, Xbar1, ..., XbarN].
+    @param U_bar: Ubar vector like [ubar0, ubar1, ..., ubarN-1]
+    @param v: Velocity of bicycle.
+    @param L: Wheelbase of bicycle.
+    @param Ts: Sampling time.
+    @return Xhead
+    """
+    xi = state_init.copy()
+    X_list = [xi]
+
+    for i, ui in enumerate(U):
+        xi = predict_linear_step(xi, ui, X_bar[i], U_bar[i], v, L, Ts)
+        X_list.append(xi)
+
+    return np.array(X_list)
+
 if __name__ == '__main__':
-    state_bar = np.array([0.0, 1.0, 0.5])
-    u_bar = np.array([0.3])
-
-    state = np.array([0.0, 1.0, 0.55])
-    u = np.array([0.32])
-
     v, L, Ts = 4.0, 2.0, 0.1
 
-    linear_next = predict_linear_step(
-        state, u, state_bar, u_bar, v, L, Ts
-    )
-
-    nonlinear_next = nonlinear_step(state, u, v, L, Ts)
-
-    print("Linear: ", linear_next)
-    print("Nonlinear: ", nonlinear_next)
-    print("Absolute difference: ", np.abs(linear_next - nonlinear_next))
-
-    U_bar = np.array([[0.0], [0.0]])
-
     state_bar = np.array([0.0, 1.0, 0.0])
+    U_bar = np.array([[0.1], [0.2]])
+
+    U = np.array([[0.1], [0.0]])
+
     X_bar = rollout_nonlinear(state_bar, U_bar, v, L, Ts)
-    print("Xbar: ", X_bar)
+
+    X_head = rollout_linear(state_bar, U, X_bar, U_bar, v, L, Ts)
+
+    X_nonlinear_head = rollout_nonlinear(state_bar, U, v, L, Ts)
+    
+    print("Xbar:\n", X_bar)
+    print("Xhead:\n", X_head)
+    print("Xnonlinearhead:\n", X_nonlinear_head)
+    print("Absolute difference:\n", np.abs(X_head - X_nonlinear_head))
